@@ -1,0 +1,4 @@
+# Optional dependencies — only needed if you pass `--neural` to scripts/audit_style_ru.py.
+# The core 0-100 style scanner, Fact Lock, and DOCX/LaTeX preservation checkers use Python stdlib only.
+torch>=2.1
+transformers>=4.40
