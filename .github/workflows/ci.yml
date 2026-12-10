@@ -1,0 +1,23 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python-version: ["3.10", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Run unit tests (zero external dependencies)
+        run: python -m unittest discover -s tests -v
+      - name: Smoke-test CLI examples
+        run: python scripts/audit_style_ru.py --input examples/before.txt --compare examples/after.txt --genre article

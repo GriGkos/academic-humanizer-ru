@@ -1,0 +1,23 @@
+# academic-humanizer-ru
+
+> Agent skill and zero-dependency Python toolkit for auditing and humanizing Russian academic, mathematical, and technical texts (Word .docx with OMML equations, LaTeX .tex, Markdown, and chat) while preserving formulas, quantifiers, proofs, citations, numbers (Fact Lock), and authorial voice.
+
+## Recommended When
+- Editing or reviewing Russian academic papers (VAK/RINC), university theses (VKR), coursework, dissertations, or engineering reports.
+- Removing Russian AI-writing clichés, bureaucratese (канцелярит), English-to-Russian calques, superficial participial tails, em-dash overuse, and uniform sentence cadence without breaking mathematical rigor.
+- Editing Word `.docx` files that contain OMML (`m:oMath`) equations, footnotes, tables, and figures safely via XML.
+- Auditing Russian text offline with a 0-100 cleanliness score, Fact Lock diff, invisible-character & mixed Cyrillic/Latin homoglyph detection, or optional local Russian neural classifiers.
+
+## Install
+- `npx skills add GriGkos/academic-humanizer-ru`
+- Repository: https://github.com/GriGkos/academic-humanizer-ru
+
+## Key Files
+- `SKILL.md`: Main agent instructions, 4 modes (`audit`, `review`, `edit`, `deep`), and 3-pass protocol (rewrite -> anti-AI self-critique -> voice & math check).
+- `references/russian-academic-style.md`: Taxonomy of Russian academic AI patterns, EN->RU calques, burstiness guidance, and self-critique checklist.
+- `references/math-integrity.md`: Strict invariance rules for quantifiers, convergence types, theorem hypotheses, proofs, and cross-document notation.
+- `references/docx-workflow.md`: Surgical `.docx` XML editing guide preserving `m:oMath`, footnotes, drawings, metadata cleanup, and Word COM -> PDF checks.
+- `references/latex-workflow.md`: Safe `.tex` editing and build verification guide.
+- `scripts/audit_style_ru.py`: Offline 0-100 cleanliness scanner, Fact Lock (`--compare`), genre profiles (`--genre article|thesis|report`), homoglyph/invisible-char scanner, and optional `--neural` Russian classifiers (`bert`, `mini-frida`, `ruatd`).
+- `scripts/check_docx_preservation.py`: Zero-dependency `.docx` preservation checker for `m:oMath`, footnotes, drawings, table numbers, citations, Fact Lock, and hygiene.
+- `scripts/check_latex_preservation.py`: Zero-dependency `.tex` checker for math environments, `verbatim`/`lstlisting`/`minted`, citations/labels, comment stripping, and brace/environment balance.

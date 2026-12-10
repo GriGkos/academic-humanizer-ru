@@ -1,52 +1,56 @@
 # academic-humanizer-ru
 
-Агентский скилл и набор офлайн-утилит для диагностики и естественной языковой редактуры **русскоязычных академических, научных и технических текстов** (статьи ВАК/РИНЦ, курсовые, ВКР, рефераты, технические отчёты) с жёсткой защитой формул, доказательств, чисел и авторского голоса.
+**[Русский](README.md) | [English](README.en.md) | [llms.txt](llms.txt)**
 
-Работает с **Word (`.docx` с OMML-формулами `m:oMath`)**, **LaTeX (`.tex`)**, **Markdown** и текстом в чате. Совместим с **Antigravity**, **Claude Code**, **Codex**, **Cursor** и **Gemini CLI**.
+[![CI](https://github.com/GriGkos/academic-humanizer-ru/actions/workflows/ci.yml/badge.svg)](https://github.com/GriGkos/academic-humanizer-ru/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white)](scripts/audit_style_ru.py)
+[![Zero Dependencies Core](https://img.shields.io/badge/Core-Zero%20Dependencies-2ea44f)](scripts/audit_style_ru.py)
+[![Agent Skill](https://img.shields.io/badge/Agent%20Skill-Antigravity%20%7C%20Claude%20Code%20%7C%20Codex%20%7C%20Cursor-7c3aed)](SKILL.md)
 
----
+**`academic-humanizer-ru`** — открытый агентский скилл и офлайн-инструментарий для диагностики и естественной редактуры **русскоязычных научных, учебных и технических текстов** (статьи ВАК/РИНЦ, диссертации, ВКР, курсовые, рефераты, инженерные отчёты) в **Word (`.docx` с OMML-формулами)**, **LaTeX (`.tex`)**, **Markdown** и чате.
 
-## Зачем нужен отдельный академический humanizer
-
-Обычные humanizer-скиллы ломают научные тексты: перефразируют кванторы («существует» → «для любого»), сносят встроенные формулы `m:oMath` при правке `.docx`, ругаются на номера уравнений `(2.1)` как на «лишние скобки» или искусственно меняют устоявшиеся термины на синонимы.
-
-**`academic-humanizer-ru`** решает именно задачи научных и инженерных текстов на русском языке:
-
-| Возможность | `academic-humanizer-ru` |
-| --- | --- |
-| Трёхпроходный протокол: правка → анти-ИИ самокритика → живой голос | Да |
-| Русский академический каталог: штампы, канцелярит, EN→RU кальки, избегание связок, деепричастные хвосты, цепочки падежей | Да |
-| Офлайн-оценка чистоты **0–100** + жанровые профили (`article` / `thesis` / `report`) | Да (чистый Python stdlib) |
-| **Fact Lock**: автосверка ссылок `[N]`, годов, процентов и десятичных чисел до/после | Да |
-| Поиск невидимых символов (`ZWSP`, `SHY`, `U+2011`) и смешанных кириллица+латиница гомоглифов | Да |
-| Безопасная XML-правка **Word `.docx`** + контроль `m:oMath`, сносок, рисунков, чисел в таблицах и метаданных `python-docx` | Да (`check_docx_preservation.py`) |
-| Контроль **LaTeX `.tex`**: формулы, `verbatim`/`lstlisting`/`minted`, ссылки/метки, очистка `%`-комментариев, баланс `{}` и окружений | Да (`check_latex_preservation.py`) |
-| Защита математической строгости (кванторы, виды сходимости, условия, сквозные обозначения) | Да (`references/math-integrity.md`) |
-| Опциональный локальный прогон русскоязычными нейроклассификаторами (`bert`, `mini-frida`, `ruroberta-ruatd`) | Да (`--neural`) |
+Убирает машинный «ИИ-стиль», канцелярит и английские кальки, **не ломая формулы, кванторы, доказательства, таблицы, сноски и числа (Fact Lock)**.
 
 ---
 
-## Установка
+## Чем отличается от `blader/humanizer` и `ilyautov/humanizer-ru`
 
-### Через `skills` CLI (Antigravity, Claude Code, Codex, Cursor, Gemini CLI)
+| Критерий | `blader/humanizer` | `ilyautov/humanizer-ru` | **`academic-humanizer-ru`** |
+| --- | --- | --- | --- |
+| Основной фокус | Английская проза / Wikipedia | Общий русский текст (блоги, статьи, бизнес) | **Русские научные, математические и инженерные тексты (ВАК/РИНЦ, ВКР, рефераты)** |
+| Трёхпроходная редактура (правка → анти-ИИ самокритика → живой голос) | Да | Да | **Да (с сохранением авторского/научного голоса)** |
+| EN→RU кальки, канцелярит, гомоглифы, Fact Lock, балл 0–100 | Нет | Да | **Да (адаптировано: формулы `(1.2)` и `где x – ...` не штрафуются)** |
+| Безопасная XML-правка Word `.docx` (защита OMML `m:oMath`, сносок, таблиц, `python-docx` метаданных) | Нет | Нет | **Да (`check_docx_preservation.py` + `docx-workflow.md`)** |
+| Проверка LaTeX `.tex` (формулы, `verbatim`/`minted`, `%`-комментарии, баланс `{}` и `\begin/\end`) | Нет | Нет | **Да (`check_latex_preservation.py` + `latex-workflow.md`)** |
+| Защита математической строгости (кванторы, виды сходимости, сквозные обозначения) | Нет | Частично | **Да (`references/math-integrity.md`)** |
+| Опциональный локальный прогон русскими нейроклассификаторами (`bert`, `mini-frida`, `ruatd`) | Нет | Нет | **Да (`--neural`)** |
+| Зависимости для базовых скриптов | — | `razdel`, `pymorphy3` | **Ноль сторонних зависимостей (чистый Python stdlib)** |
+
+---
+
+## Быстрая установка
+
+### 1. Через `skills` CLI (Antigravity, Claude Code, Codex, Cursor, Gemini CLI)
 
 ```bash
 npx skills add GriGkos/academic-humanizer-ru
 ```
 
-### Вручную через `git clone`
-
-Склонируйте репозиторий в папку скиллов вашего агента:
-
-- **Antigravity (глобально):** `~/.gemini/config/skills/academic-humanizer-ru` *(или `.agents/skills/academic-humanizer-ru` в корне проекта)*
-- **Claude Code:** `~/.claude/skills/academic-humanizer-ru`
-- **Codex / универсальный путь:** `~/.agents/skills/academic-humanizer-ru`
+### 2. Через `git clone` (вручную)
 
 ```bash
+# Универсальный путь (Codex / Antigravity workspace .agents/skills/)
 git clone https://github.com/GriGkos/academic-humanizer-ru.git ~/.agents/skills/academic-humanizer-ru
+
+# Для Claude Code
+git clone https://github.com/GriGkos/academic-humanizer-ru.git ~/.claude/skills/academic-humanizer-ru
+
+# Для Antigravity (глобально)
+git clone https://github.com/GriGkos/academic-humanizer-ru.git ~/.gemini/config/skills/academic-humanizer-ru
 ```
 
-Базовые скрипты работают на **Python 3.10+ без сторонних зависимостей**. Если нужен опциональный флаг `--neural` для локального прогона русскоязычными классификаторами:
+Опционально — зависимости только для локального прогона нейроклассификаторами (`--neural`):
 
 ```bash
 pip install -r requirements-neural.txt
@@ -54,66 +58,83 @@ pip install -r requirements-neural.txt
 
 ---
 
-## Как пользоваться в агенте
+## Быстрый старт (CLI — работает офлайн из коробки)
 
-- **Аудит стиля без правки файла (оценка 0–100 + горячие абзацы):**
-  ```text
-  /academic-humanizer-ru проверь article.docx в режиме audit (если есть локальные модели — с --neural)
-  ```
-- **Точечная редактура `.docx` или `.tex`:**
-  ```text
-  /academic-humanizer-ru отредактируй paper.docx в режиме edit. Сохрани формулы, сноски, ссылки и числа (Fact Lock), сделай копию paper_edited.docx и покажи сравнение ДО -> ПОСЛЕ.
-  ```
-- **Глубокая переработка раздела:**
-  ```text
-  /academic-humanizer-ru перепиши Введение и Заключение в режиме deep: убери абзац-оглавление и конспектный список, сохрани все термины и выводы.
-  ```
-
----
-
-## Использование CLI-скриптов напрямую
-
-### 1. Аудит стиля, чистоты 0–100, гигиены и Fact Lock
+Попробуйте сразу на встроенном примере из `examples/`:
 
 ```bash
-# Базовый офлайн-аудит одного файла (.docx, .tex, .md, .txt)
-python scripts/audit_style_ru.py --input paper.docx --genre article
-
-# Сравнение ДО -> ПОСЛЕ с автоматической проверкой Fact Lock
-python scripts/audit_style_ru.py --input paper.docx --compare paper_edited.docx --genre article
-
-# То же самое + прогон локальными русскоязычными классификаторами
-# (при первом запуске добавьте --allow-download для кэширования моделей с HuggingFace)
-python scripts/audit_style_ru.py --input paper.docx --compare paper_edited.docx --neural --allow-download
+python scripts/audit_style_ru.py --input examples/before.txt --compare examples/after.txt --genre article
 ```
 
-Пример вывода сравнения:
+Фрагмент реального вывода:
 
 ```text
-==================== СРАВНЕНИЕ ДО -> ПОСЛЕ (article.docx -> article_v2.docx) ====================
-  Оценка чистоты (0-100):     78 -> 92 (+14)
-  Штампы/кальки/цепочки:      33 -> 25
-  Burstiness CV:              0.64 -> 0.62
+==================== СРАВНЕНИЕ ДО -> ПОСЛЕ (before.txt -> after.txt) ====================
+  Оценка чистоты (0-100):     44 -> 100 (+56)
+  Штампы/кальки/цепочки:      17 -> 0
+  Burstiness CV:              0.39 -> 0.33
   Fact Lock (сохранность ссылок, годов, десятичных и %):
-    [OK] Все ссылки (15), годы (6), % (8) и десятичные (11) сохранены.
-  [bert      ] mean P(AI): 0.753 -> 0.379 | чанки>=0.5: 76.4% -> 24.1%
+    [OK] Все ссылки (2), годы (1), % (1) и десятичные (1) сохранены.
 ```
 
-### 2. Проверка сохранности формул и структуры Word (`.docx`)
+Другие команды:
 
 ```bash
-python scripts/check_docx_preservation.py --before paper.docx --after paper_edited.docx
-```
+# Аудит статьи в Word (.docx) с жанровым профилем (article | thesis | report)
+python scripts/audit_style_ru.py --input paper.docx --genre article
 
-Проверяет совпадение всех OMML-формул (`m:oMath`), ссылок на сноски (`word/footnotes.xml`), рисунков (`w:drawing`), числовых значений в таблицах, цитат `[1]..[N]`, годов/процентов (Fact Lock), а также отсутствие `U+2011`, невидимых символов, смешанных гомоглифов, утечек LaTeX и метаданных `python-docx`.
+# Сравнение ДО -> ПОСЛЕ + локальные русские нейроклассификаторы (при первом запуске с --allow-download)
+python scripts/audit_style_ru.py --input paper.docx --compare paper_v2.docx --neural --allow-download
 
-### 3. Проверка сохранности LaTeX (`.tex`)
+# Проверка сохранности OMML-формул, сносок, рисунков, чисел в таблицах и гигиены Word (.docx)
+python scripts/check_docx_preservation.py --before paper.docx --after paper_v2.docx
 
-```bash
+# Проверка сохранности формул, кода, ссылок и баланса скобок в LaTeX (.tex)
 python scripts/check_latex_preservation.py --before paper.tex --after paper_edited.tex
 ```
 
-Очищает `%`-комментарии, сравнивает математические окружения, `$...$`, `\[...\]`, `verbatim`/`lstlisting`/`minted`, команды `\cite`/`\ref`/`\label`/`\eqref` и проверяет баланс фигурных скобок `{}` и вложенность `\begin` / `\end`.
+---
+
+## Как вызывать в AI-агенте
+
+| Режим | Пример запроса |
+| --- | --- |
+| **`audit`** (только диагностика) | `/academic-humanizer-ru проверь article.docx в режиме audit с --neural` |
+| **`review`** (разбор без правки) | `/academic-humanizer-ru оцени chapter2.tex в режиме review, покажи штампы и варианты правок` |
+| **`edit`** (точечная редактура) | `/academic-humanizer-ru отредактируй paper.docx в режиме edit, сохрани все формулы и сделай paper_edited.docx` |
+| **`deep`** (пересборка разделов) | `/academic-humanizer-ru перепиши Введение и Заключение в режиме deep: убери абзац-оглавление и конспектный список` |
+
+### Использование в веб-чатах (ChatGPT / Claude / DeepSeek / GigaChat)
+
+Если вы работаете без агентского CLI, вставьте этот короткий промпт перед своим текстом:
+
+```text
+Отредактируй мой русский научный текст в 3 прохода:
+1) Убери ИИ-штампы («в современном мире», «играет ключевую роль», «важно отметить»), канцелярит,
+   отглагольные/родительные цепочки, английские кальки («глубоко погрузиться», «ландшафт», «критически важно»),
+   избегание связок («выступает в качестве»), деепричастные «хвосты»-обобщения и лишние длинные тире.
+2) Проход самокритики: проверь, что в тексте всё ещё выдаёт ИИ (одинаковая длина предложений,
+   мини-вывод в конце каждого абзаца, «абзац-оглавление», конспектное заключение) — исправь это.
+3) Живой голос + Fact Lock: чередуй короткие тезисы (8–13 слов) и развёрнутые фразы (20–32 слова).
+   НЕ меняй формулы, обозначения, кванторы, условия теорем, числа, годы, проценты и ссылки [N].
+   Выдай полную отредактированную версию и краткий список изменений.
+```
+
+---
+
+## Частые вопросы (FAQ)
+
+**Как убрать ИИ-стиль из научной статьи ВАК/РИНЦ или ВКР без поломки формул в Word?**
+Не перезаписывайте `paragraph.text` в `python-docx` — это стирает XML-формулы `m:oMath` и сноски. Используйте XML-регламент из [references/docx-workflow.md](references/docx-workflow.md) и проверяйте результат через `scripts/check_docx_preservation.py`.
+
+**Как починить ложные срабатывания Антиплагиата на «маскировку текста»?**
+`audit_style_ru.py` и `check_docx_preservation.py` автоматически находят невидимые символы (`ZWSP U+200B`, `SHY U+00AD`, `U+2011`), смешанные кириллица+латиница гомоглифы внутри слов (вроде латинской `e` в `модeль`) и служебные метаданные `generated by python-docx`.
+
+**Нужны ли GPU и доступ в интернет?**
+Нет. Оценка чистоты `0–100`, поиск калек/гомоглифов, Fact Lock, проверка `.docx` и `.tex` работают **полностью офлайн на чистом Python 3.10+** за доли секунды. Флаг `--neural` опционален и работает на CPU или GPU после однократного кэширования моделей.
+
+**Гарантирует ли скилл прохождение коммерческого Антиплагиата?**
+Нет и не должен: цель — качественный, строгий, живой научный русский без машинного шума. Оценка `0–100` и локальные нейроклассификаторы (`toiletsandpaper/russian-ai-text-detector-bert`, `mini-frida`, `orzhan/ruroberta-ruatd-binary`) — это инструмент диагностики проблемных абзацев.
 
 ---
 
@@ -121,29 +142,28 @@ python scripts/check_latex_preservation.py --before paper.tex --after paper_edit
 
 ```text
 academic-humanizer-ru/
-├── SKILL.md                             # Основная инструкция, режимы и 3-проходный протокол
-├── README.md
+├── SKILL.md                             # Инструкция скилла, режимы и 3-проходный протокол
+├── README.md / README.en.md             # Документация (RU / EN)
+├── llms.txt                             # Машиночитаемое описание для ИИ-краулеров
 ├── LICENSE                              # MIT
 ├── requirements-neural.txt              # Опциональные зависимости для --neural
-├── agents/
-│   └── openai.yaml                      # Метаданные для совместимых клиентов
+├── agents/openai.yaml                   # Метаданные для совместимых клиентов
+├── examples/
+│   ├── before.txt                       # Пример с ИИ-штампами, кальками, гомоглифом и ZWSP
+│   └── after.txt                        # Пример после 3-проходной редактуры
 ├── references/
 │   ├── russian-academic-style.md        # Каталог ИИ-паттернов, EN->RU калек и чек-лист самокритики
 │   ├── math-integrity.md                # Защита кванторов, сходимостей, доказательств и обозначений
 │   ├── docx-workflow.md                 # Безопасная XML-правка .docx + Word COM -> PDF
 │   └── latex-workflow.md                # Безопасная редактура .tex и сборка
-└── scripts/
-    ├── audit_style_ru.py                # Сканер чистоты 0-100, Fact Lock, гомоглифы, --neural
-    ├── check_docx_preservation.py       # Контроль OMML-формул, сносок, таблиц и гигиены .docx
-    └── check_latex_preservation.py      # Контроль формул, кода, ссылок и баланса скобок в .tex
+├── scripts/
+│   ├── audit_style_ru.py                # Сканер чистоты 0-100, Fact Lock, гомоглифы, --neural
+│   ├── check_docx_preservation.py       # Контроль OMML-формул, сносок, таблиц и гигиены .docx
+│   └── check_latex_preservation.py      # Контроль формул, кода, ссылок и баланса скобок в .tex
+└── tests/
+    └── test_scripts.py                  # Автотесты (CI на Python 3.10 и 3.12)
 ```
-
----
-
-## Ограничения и этика
-
-Скилл предназначен для повышения ясности, точности и естественности русскоязычных научных текстов при сохранении авторского смысла и математической строгости. Он **не предназначен** для фабрикации научных результатов. Оценка чистоты `0–100` и локальные классификаторы (`--neural`) служат диагностическим инструментом поиска механических и шаблонных фрагментов и не гарантируют конкретный результат в сторонних коммерческих системах проверки.
 
 ## Вдохновение и благодарности
 
-При проектировании каталога паттернов и протокола редактуры учитывались идеи [blader/humanizer](https://github.com/blader/humanizer), [ilyautov/humanizer-ru](https://github.com/ilyautov/humanizer-ru) и руководства [Wikipedia: Signs of AI writing](https://en.wikipedia.org/wiki/Wikipedia:Signs_of_AI_writing) — переработанные и дополненные под специфику русскоязычной академической, математической и инженерной литературы.
+В основу каталога паттернов и протокола редактуры легли идеи [blader/humanizer](https://github.com/blader/humanizer), [ilyautov/humanizer-ru](https://github.com/ilyautov/humanizer-ru) и руководства [Wikipedia: Signs of AI writing](https://en.wikipedia.org/wiki/Wikipedia:Signs_of_AI_writing), адаптированные и расширенные специально для русскоязычной академической, математической и инженерной литературы.
