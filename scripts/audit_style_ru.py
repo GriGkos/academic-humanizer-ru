@@ -294,14 +294,16 @@ def extract_facts(text: str) -> dict[str, set[str]]:
     return {"citations": citations, "years": years, "decimals": decimals, "percents": percents}
 
 
-def count_math_aware_punctuation(paragraphs: list[str], total_chars: int) -> tuple[float, float]:
-    """Return textual em-dashes and non-math prose parentheses per 1000 chars."""
-    dashes = 0
+def count_math_aware_punctuation(paragraphs: list[str], total_chars: int) -> tuple[int, float, float]:
+    """Return exact count of forbidden em-dashes (U+2014), plus textual en-dashes and non-math prose parentheses per 1000 chars."""
+    em_dashes = 0
+    en_dashes = 0
     prose_parens = 0
     for p in paragraphs:
+        em_dashes += p.count("\u2014")
         # Exclude equation legend paragraphs starting with 'где '
         if not p.lstrip().lower().startswith("где "):
-            dashes += len(re.findall(r"(?<=\s)[—–](?=\s)", p))
+            en_dashes += len(re.findall(r"(?<=\s)\u2013(?=\s)", p))
         for inner in re.findall(r"\(([^()]{3,140})\)", p):
             # Ignore figure/table/formula/citation refs like (рис. 1), (см. [2]), (1.2)
             if re.match(r"^(?:рис\.|рисунок|табл\.|таблица|см\.|разд\.|гл\.|п\.|формул|\d)", inner.strip(), re.I):
@@ -310,7 +312,7 @@ def count_math_aware_punctuation(paragraphs: list[str], total_chars: int) -> tup
             if len(rus_words) >= 3:
                 prose_parens += 1
     k = max(total_chars / 1000.0, 0.5)
-    return dashes / k, prose_parens / k
+    return em_dashes, en_dashes / k, prose_parens / k
 
 
 def find_homoglyphs(text: str) -> list[str]:
@@ -368,6 +370,11 @@ def analyze_heuristics(sections: list[Section], raw_text: str, fmt: str, genre: 
             weighted_cliche_sum += 0.8 * len(gc_hits)
             cliche_totals["родительная-цепочка"] = cliche_totals.get("родительная-цепочка", 0) + len(gc_hits)
             reasons.append(f"родительная-цепочка ({len(gc_hits)})")
+        em_hits = p.count("\u2014")
+        if em_hits:
+            score += 1.2 * em_hits
+            cliche_totals["длинное-тире(—)"] = cliche_totals.get("длинное-тире(—)", 0) + em_hits
+            reasons.append(f"длинное-тире(—) ({em_hits})")
         plens = sent_word_counts(p)
         if len(plens) >= 4:
             pmean = statistics.mean(plens)
@@ -383,7 +390,9 @@ def analyze_heuristics(sections: list[Section], raw_text: str, fmt: str, genre: 
     if danny_per_kw > 4.5:
         cliche_totals["избыточный-данный"] = danny_count
 
-    dash_per_kc, paren_per_kc = count_math_aware_punctuation(plain_paras, total_chars)
+    em_dash_count, dash_per_kc, paren_per_kc = count_math_aware_punctuation(plain_paras, total_chars)
+    if fmt == "tex":
+        em_dash_count += len(re.findall(r"(?<!-)---(?!-)", raw_text))
     bold_leads = sum(1 for p in plain_paras if re.match(r"^(?:[-–•*]|\d+\.)\s+\*\*[^*]{2,45}\*\*\s*[:—–-]", p))
 
     # Section-level burstiness & repeated openers
@@ -424,20 +433,21 @@ def analyze_heuristics(sections: list[Section], raw_text: str, fmt: str, genre: 
     # Deterministic 0-100 cleanliness score
     pen_cliche = min(48.0, (weighted_cliche_sum / k_words) * 4.2 * gw["cliche"])
     pen_danny = min(6.0, max(0.0, danny_per_kw - 4.5) * 1.2)
+    pen_em_dash = min(14.0, em_dash_count * 2.5)
     pen_dash = min(8.0, max(0.0, dash_per_kc - gw["dash_limit"]) * 2.0)
     pen_paren = min(7.0, max(0.0, paren_per_kc - gw["paren_limit"]) * 2.2)
     pen_cv = min(14.0, max(0.0, gw["cv_target"] - cv_len) * 65.0) if len(all_lens) >= 8 else 0.0
     pen_bold = min(6.0, max(0, bold_leads - 2) * 1.5)
     pen_hyg = min(15.0, (len(homoglyphs) * 4.0) + (sum(inv_found.values()) * 1.5) + (latex_leaks * 3.0) + min(3.0, double_spaces * 0.5))
 
-    cleanliness = max(0, min(100, round(100.0 - (pen_cliche + pen_danny + pen_dash + pen_paren + pen_cv + pen_bold + pen_hyg))))
+    cleanliness = max(0, min(100, round(100.0 - (pen_cliche + pen_danny + pen_em_dash + pen_dash + pen_paren + pen_cv + pen_bold + pen_hyg))))
 
     return {
         "genre": genre,
         "cleanliness": cleanliness,
         "penalties": {
             "штампы/кальки": round(pen_cliche + pen_danny, 1),
-            "тире/скобки/списки": round(pen_dash + pen_paren + pen_bold, 1),
+            "дл.тире(—)/скобки/списки": round(pen_em_dash + pen_dash + pen_paren + pen_bold, 1),
             "ритм(CV)": round(pen_cv, 1),
             "гигиена/гомоглифы": round(pen_hyg, 1),
         },
@@ -448,6 +458,7 @@ def analyze_heuristics(sections: list[Section], raw_text: str, fmt: str, genre: 
         "sent_count": len(all_lens),
         "mean_sent_words": mean_len,
         "burstiness_cv": cv_len,
+        "em_dash_count": em_dash_count,
         "dash_per_kc": dash_per_kc,
         "paren_per_kc": paren_per_kc,
         "danny_per_kw": danny_per_kw,
@@ -559,7 +570,7 @@ def print_report(path: Path, sections: list[Section], heur: dict, neural: dict |
     )
     print(
         f"Ритм и пунктуация: ср. длина={heur['mean_sent_words']:.1f} сл., burstiness CV={heur['burstiness_cv']:.2f} | "
-        f"тире={heur['dash_per_kc']:.1f}/1k | скобки={heur['paren_per_kc']:.1f}/1k | «данный»={heur['danny_per_kw']:.1f}/1k сл."
+        f"дл.тире(—)={heur['em_dash_count']} | кор.тире(–)={heur['dash_per_kc']:.1f}/1k | скобки={heur['paren_per_kc']:.1f}/1k | «данный»={heur['danny_per_kw']:.1f}/1k сл."
     )
     hyg = heur["hygiene"]
     inv_str = ", ".join(f"{k}={v}" for k, v in hyg["invisible"].items()) if hyg["invisible"] else "0"
@@ -669,6 +680,7 @@ def main() -> int:
         c1 = sum(h1["cliche_totals"].values())
         c2 = sum(h2["cliche_totals"].values())
         print(f"  Штампы/кальки/цепочки:      {c1} -> {c2}")
+        print(f"  Длинные тире — (U+2014):    {h1['em_dash_count']} -> {h2['em_dash_count']}")
         print(f"  Burstiness CV:              {h1['burstiness_cv']:.2f} -> {h2['burstiness_cv']:.2f}")
         print_fact_lock_diff(h1["facts"], h2["facts"])
         if ne1 and ne2 and ne1.get("models") and ne2.get("models"):

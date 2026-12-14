@@ -103,6 +103,7 @@ def extract_docx_state(path: Path) -> dict:
     hygiene = {
         "invisible": inv_found,
         "homoglyphs": homoglyphs,
+        "em_dashes": prose_only.count("\u2014"),
         "double_spaces": len(re.findall(r" {2,}", full_text)),
         "python_docx_meta": "python-docx" in core_xml.lower(),
         "latex_leaks": LATEX_LEAK_RE.findall(full_text),
@@ -197,6 +198,8 @@ def main() -> int:
         warnings.append(f"Найдены невидимые/спецсимволы: {hyg['invisible']}")
     if hyg["homoglyphs"]:
         warnings.append(f"Смешанные кириллица+латиница (гомоглифы!): {hyg['homoglyphs'][:10]}")
+    if hyg["em_dashes"]:
+        warnings.append(f"Найдены длинные тире — (U+2014): {hyg['em_dashes']} шт. (замени на запятую/двоеточие/точку или короткое тире – U+2013).")
     if hyg["double_spaces"]:
         warnings.append(f"Найдены двойные пробелы: {hyg['double_spaces']} шт.")
     if hyg["python_docx_meta"]:

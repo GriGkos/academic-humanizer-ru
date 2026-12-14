@@ -32,6 +32,8 @@ class TestAcademicHumanizerScripts(unittest.TestCase):
         out = res.stdout
         self.assertIn("англ-калька", out)
         self.assertIn("абзац-оглавление", out)
+        self.assertIn("длинное-тире(—)", out)
+        self.assertIn("Длинные тире — (U+2014):    3 -> 0", out)
         self.assertIn("гомоглифы=1 (модeль)", out)
         self.assertIn("ZWSP(U+200B)=1", out)
         self.assertIn("Fact Lock", out)
@@ -96,7 +98,7 @@ print('$literal$')
             d3 = Path(td) / "after_bad.docx"
             make_docx(d1, "В 2021 году ошибка составила 15% [1]: ", "x=1")
             make_docx(d2, "В 2021 году расхождение равно 15% [1]: ", "x=1")
-            make_docx(d3, "Ошибка составила 15% [1]: ", "x=2")
+            make_docx(d3, "Ошибка — составила 15% [1]: ", "x=2")
 
             r_ok = run_script("check_docx_preservation.py", "--before", str(d1), "--after", str(d2))
             self.assertEqual(r_ok.returncode, 0, r_ok.stdout + r_ok.stderr)
@@ -104,6 +106,7 @@ print('$literal$')
             r_bad = run_script("check_docx_preservation.py", "--before", str(d1), "--after", str(d3))
             self.assertEqual(r_bad.returncode, 1)
             self.assertIn("Изменились формулы m:oMath", r_bad.stdout)
+            self.assertIn("Найдены длинные тире — (U+2014): 1", r_bad.stdout)
 
 
 if __name__ == "__main__":

@@ -4,7 +4,7 @@
 
 ## Recommended When
 - Editing or reviewing Russian academic papers (VAK/RINC), university theses (VKR), coursework, dissertations, or engineering reports.
-- Removing Russian AI-writing clichés, bureaucratese (канцелярит), English-to-Russian calques, superficial participial tails, em-dash overuse, and uniform sentence cadence without breaking mathematical rigor.
+- Removing Russian AI-writing clichés, bureaucratese (канцелярит), English-to-Russian calques, superficial participial tails, long em-dashes (— U+2014, zero tolerance; use commas/colons/short en-dash – U+2013 where required by Russian grammar/GOST), and uniform sentence cadence without breaking mathematical rigor.
 - Editing Word `.docx` files that contain OMML (`m:oMath`) equations, footnotes, tables, and figures safely via XML.
 - Auditing Russian text offline with a 0-100 cleanliness score, Fact Lock diff, invisible-character & mixed Cyrillic/Latin homoglyph detection, or optional local Russian neural classifiers.
 
