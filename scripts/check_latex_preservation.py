@@ -41,6 +41,16 @@ REF_COMMANDS = re.compile(
     r"addbibresource)\b(?:\s*\[[^\]]*\])*\s*\{[^{}]*\}",
     re.DOTALL,
 )
+COLORED_TABLE_RE = re.compile(
+    r"(?:\\(?:rowcolor|cellcolor|columncolor|rowcolors|arrayrulecolor)\b|"
+    r"\\usepackage\s*\[[^\]]*\btable\b[^\]]*\]\s*\{xcolor\}|"
+    r"\\usepackage(?:\s*\[[^\]]*\])?\s*\{colortbl\})"
+)
+COLORED_STYLE_RE = re.compile(
+    r"(?:\\(?:section|subsection|subsubsection|chapter)\*?\s*\{[^{}]*\\(?:textcolor|color)\b|"
+    r"\\titleformat\b[^\n]*\\color\b|"
+    r"\\begin\{tcolorbox\}|\\usepackage(?:\s*\[[^\]]*\])?\s*\{tcolorbox\})"
+)
 
 
 def strip_comments(text: str) -> str:
@@ -100,6 +110,20 @@ def check_structure(text: str) -> list[str]:
     return issues
 
 
+def find_colored_tables(text: str) -> list[str]:
+    """Flag LaTeX commands/packages that introduce colored tables or shaded rows/cells."""
+    clean_nocode = CODE_ENV.sub("", strip_comments(text))
+    found = sorted({m.group(0).strip() for m in COLORED_TABLE_RE.finditer(clean_nocode)})
+    return found
+
+
+def find_colored_headings_or_boxes(text: str) -> list[str]:
+    """Flag LaTeX colored headings or decorative tcolorbox callouts."""
+    clean_nocode = CODE_ENV.sub("", strip_comments(text))
+    found = sorted({m.group(0).strip() for m in COLORED_STYLE_RE.finditer(clean_nocode)})
+    return found
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--before", type=Path, required=True)
@@ -113,7 +137,20 @@ def main() -> int:
         return 2
 
     struct_issues = check_structure(new_text)
+    colored_tables = find_colored_tables(new_text)
+    colored_style = find_colored_headings_or_boxes(new_text)
     old, new = extract(old_text), extract(new_text)
+
+    if colored_tables:
+        print(
+            "[WARN] Обнаружены команды цветных таблиц в LaTeX (нарушение запрета на цветные таблицы — "
+            f"используй чёрно-белое оформление booktabs/\\hline): {', '.join(colored_tables)}"
+        )
+    if colored_style:
+        print(
+            "[WARN] Обнаружены цветные заголовки или декоративные врезки в LaTeX (по ГОСТ оформление строго чёрно-белое): "
+            f"{', '.join(colored_style)}"
+        )
 
     if old == new and not struct_issues:
         print(f"OK: сохранены {len(old)} защищённых областей (математика, код, ссылки/метки), баланс скобок и окружений в норме.")

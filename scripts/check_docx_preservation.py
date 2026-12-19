@@ -22,6 +22,14 @@ M_NS = "{http://schemas.openxmlformats.org/officeDocument/2006/math}"
 
 LATEX_LEAK_RE = re.compile(r"(?:\\(?:leq|geq|gg|ll|approx|cdot|alpha|beta|gamma|sigma|Delta|frac|sum|int)\b|\$\$)")
 MIXED_SCRIPT_WORD_RE = re.compile(r"\b(?=[A-Za-zА-Яа-яЁё]*[А-Яа-яЁё])(?=[A-Za-zА-Яа-яЁё]*[A-Za-z])[A-Za-zА-Яа-яЁё]{3,}\b")
+COLORED_TBL_STYLE_RE = re.compile(
+    r"(?:accent|color|shading|medium|dark|light(?:grid|list|shading)|gridtable[2-7]|listtable[2-7]|plaintable[1-5])",
+    re.IGNORECASE,
+)
+NEUTRAL_FILLS = {"", "auto", "none", "ffffff"}
+NEUTRAL_COLORS = {"", "auto", "none", "000000"}
+NEUTRAL_THEME_COLORS = {"", "text1", "dark1"}
+HEADING_STYLE_RE = re.compile(r"(?:heading|title|subtitle|заголовок)", re.IGNORECASE)
 INVISIBLE_CHARS = {
     "\u200b": "ZWSP",
     "\u200c": "ZWNJ",
@@ -37,11 +45,211 @@ def extract_math_text(el: ET.Element) -> str:
     return "".join(t.text for t in el.iter(f"{M_NS}t") if t.text).strip()
 
 
+def find_colored_tables(tables: list[ET.Element]) -> list[str]:
+    """Flag DOCX tables with colored/shaded cells, Accent styles, colored borders, or colored/white text."""
+    issues: list[str] = []
+    border_tags = {
+        f"{W_NS}top", f"{W_NS}bottom", f"{W_NS}left", f"{W_NS}right",
+        f"{W_NS}insideH", f"{W_NS}insideV", f"{W_NS}tl2br", f"{W_NS}tr2bl",
+    }
+    for idx, tbl in enumerate(tables, start=1):
+        reasons: list[str] = []
+
+        tbl_pr = tbl.find(f"{W_NS}tblPr")
+        if tbl_pr is not None:
+            st = tbl_pr.find(f"{W_NS}tblStyle")
+            if st is not None:
+                val = (st.get(f"{W_NS}val") or "").strip()
+                if val and COLORED_TBL_STYLE_RE.search(val):
+                    reasons.append(f"стиль '{val}'")
+
+        fills: set[str] = set()
+        for shd in tbl.iter(f"{W_NS}shd"):
+            fill = (shd.get(f"{W_NS}fill") or "").strip().lower()
+            theme_fill = (shd.get(f"{W_NS}themeFill") or "").strip()
+            shd_val = (shd.get(f"{W_NS}val") or "").strip().lower()
+            if fill and fill not in NEUTRAL_FILLS:
+                fills.add(f"#{fill.upper()}")
+            elif theme_fill and theme_fill.lower() not in ("background1", "light1"):
+                fills.add(f"themeFill:{theme_fill}")
+            elif shd_val and shd_val not in ("clear", "nil", "none"):
+                fills.add(f"pattern:{shd_val}")
+        if fills:
+            reasons.append(f"заливка ячеек ({', '.join(sorted(fills)[:4])})")
+
+        border_colors: set[str] = set()
+        for b_container_tag in (f"{W_NS}tblBorders", f"{W_NS}tcBorders"):
+            for bc in tbl.iter(b_container_tag):
+                for edge in bc:
+                    if edge.tag not in border_tags:
+                        continue
+                    edge_val = (edge.get(f"{W_NS}val") or "").strip().lower()
+                    if edge_val in ("nil", "none"):
+                        continue
+                    col = (edge.get(f"{W_NS}color") or "").strip().lower()
+                    tcol = (edge.get(f"{W_NS}themeColor") or "").strip().lower()
+                    if col and col not in NEUTRAL_COLORS:
+                        border_colors.add(f"#{col.upper()}")
+                    elif tcol and tcol not in NEUTRAL_THEME_COLORS:
+                        border_colors.add(f"theme:{tcol}")
+        if border_colors:
+            reasons.append(f"цветные границы ({', '.join(sorted(border_colors)[:4])})")
+
+        font_colors: set[str] = set()
+        for col_el in tbl.iter(f"{W_NS}color"):
+            # Only run-level text color (inside w:rPr)
+            val = (col_el.get(f"{W_NS}val") or "").strip().lower()
+            tcol = (col_el.get(f"{W_NS}themeColor") or "").strip().lower()
+            if val and val not in NEUTRAL_COLORS:
+                font_colors.add(f"#{val.upper()}")
+            elif tcol and tcol not in NEUTRAL_THEME_COLORS:
+                font_colors.add(f"theme:{tcol}")
+        if font_colors:
+            reasons.append(f"цветной/белый шрифт ({', '.join(sorted(font_colors)[:4])})")
+
+        if reasons:
+            issues.append(f"таблица #{idx}: " + "; ".join(reasons))
+    return issues
+
+
+def _is_non_black_text_color(val: str, theme_col: str) -> str | None:
+    """Return descriptive label if a text color is chromatic (e.g. blue Heading) or too light/white."""
+    v = val.strip().lower()
+    tc = theme_col.strip().lower()
+    if v and v not in NEUTRAL_COLORS:
+        if re.fullmatch(r"[0-9a-f]{6}", v):
+            r, g, b = int(v[0:2], 16), int(v[2:4], 16), int(v[4:6], 16)
+            if (max(r, g, b) - min(r, g, b)) >= 24 or min(r, g, b) >= 180:
+                return f"#{v.upper()}"
+        else:
+            return f"#{v.upper()}"
+    if tc and tc not in NEUTRAL_THEME_COLORS:
+        return f"theme:{tc}"
+    return None
+
+
+def find_colored_headings_and_callouts(
+    body: ET.Element,
+    styles_tree: ET.Element | None,
+) -> dict[str, list[str]]:
+    """Flag blue/colored headings (direct or via Word Heading styles), colored prose text, and shaded callout boxes."""
+    border_tags = {
+        f"{W_NS}top", f"{W_NS}bottom", f"{W_NS}left", f"{W_NS}right", f"{W_NS}between", f"{W_NS}bar",
+    }
+
+    # Map styleId -> (display_name, style_color_label) for styles defined in word/styles.xml
+    style_colors: dict[str, tuple[str, str]] = {}
+    if styles_tree is not None:
+        for st in styles_tree.findall(f"{W_NS}style"):
+            sid = (st.get(f"{W_NS}styleId") or "").strip()
+            if not sid:
+                continue
+            name_el = st.find(f"{W_NS}name")
+            sname = (name_el.get(f"{W_NS}val") if name_el is not None else "") or sid
+            rpr = st.find(f"{W_NS}rPr")
+            if rpr is not None:
+                col_el = rpr.find(f"{W_NS}color")
+                if col_el is not None:
+                    lbl = _is_non_black_text_color(
+                        col_el.get(f"{W_NS}val") or "",
+                        col_el.get(f"{W_NS}themeColor") or "",
+                    )
+                    if lbl:
+                        style_colors[sid] = (sname, lbl)
+
+    # Collect paragraphs that are NOT inside w:tbl (tables are audited separately)
+    table_paras = {id(p) for tbl in body.iter(f"{W_NS}tbl") for p in tbl.iter(f"{W_NS}p")}
+
+    colored_headings: set[str] = set()
+    colored_prose_colors: set[str] = set()
+    callout_boxes = 0
+
+    for p in body.iter(f"{W_NS}p"):
+        if id(p) in table_paras:
+            continue
+
+        ppr = p.find(f"{W_NS}pPr")
+        p_style_id = ""
+        is_heading = False
+        if ppr is not None:
+            ps = ppr.find(f"{W_NS}pStyle")
+            if ps is not None:
+                p_style_id = (ps.get(f"{W_NS}val") or "").strip()
+                if HEADING_STYLE_RE.search(p_style_id):
+                    is_heading = True
+                elif p_style_id in style_colors and HEADING_STYLE_RE.search(style_colors[p_style_id][0]):
+                    is_heading = True
+
+            # Check paragraph-level shading or colored border (AI callout box)
+            shd = ppr.find(f"{W_NS}shd")
+            has_callout = False
+            if shd is not None:
+                fill = (shd.get(f"{W_NS}fill") or "").strip().lower()
+                tfill = (shd.get(f"{W_NS}themeFill") or "").strip().lower()
+                sval = (shd.get(f"{W_NS}val") or "").strip().lower()
+                if (fill and fill not in NEUTRAL_FILLS) or (tfill and tfill not in ("background1", "light1")) or (sval and sval not in ("clear", "nil", "none")):
+                    has_callout = True
+            pbdr = ppr.find(f"{W_NS}pBdr")
+            if pbdr is not None:
+                for edge in pbdr:
+                    if edge.tag not in border_tags:
+                        continue
+                    eval_ = (edge.get(f"{W_NS}val") or "").strip().lower()
+                    if eval_ in ("nil", "none"):
+                        continue
+                    lbl = _is_non_black_text_color(
+                        edge.get(f"{W_NS}color") or "",
+                        edge.get(f"{W_NS}themeColor") or "",
+                    )
+                    if lbl:
+                        has_callout = True
+            if has_callout:
+                callout_boxes += 1
+
+        # Inspect direct runs (skipping w:hyperlink children so URLs in references are ignored)
+        direct_runs = [child for child in p if child.tag == f"{W_NS}r"]
+        text_runs = [r for r in direct_runs if "".join(t.text or "" for t in r.findall(f"{W_NS}t")).strip()]
+        all_runs_explicitly_black = bool(text_runs)
+
+        for r in text_runs:
+            rpr = r.find(f"{W_NS}rPr")
+            col_el = rpr.find(f"{W_NS}color") if rpr is not None else None
+            if col_el is None:
+                all_runs_explicitly_black = False
+                continue
+            val = (col_el.get(f"{W_NS}val") or "").strip().lower()
+            tcol = (col_el.get(f"{W_NS}themeColor") or "").strip().lower()
+            lbl = _is_non_black_text_color(val, tcol)
+            if lbl:
+                all_runs_explicitly_black = False
+                if is_heading:
+                    colored_headings.add(f"{p_style_id or 'Heading'} ({lbl})")
+                else:
+                    colored_prose_colors.add(lbl)
+            elif val not in ("000000", "auto") and tcol not in ("text1", "dark1"):
+                all_runs_explicitly_black = False
+
+        # Inherited colored Heading style from word/styles.xml when runs weren't explicitly overridden to black
+        if p_style_id in style_colors and text_runs and not all_runs_explicitly_black:
+            sname, slbl = style_colors[p_style_id]
+            if is_heading or HEADING_STYLE_RE.search(sname):
+                colored_headings.add(f"стиль '{p_style_id}' ({slbl})")
+            else:
+                colored_prose_colors.add(f"стиль '{p_style_id}' ({slbl})")
+
+    return {
+        "colored_headings": sorted(colored_headings),
+        "colored_prose": sorted(colored_prose_colors),
+        "callout_boxes": [str(callout_boxes)] if callout_boxes else [],
+    }
+
+
 def extract_docx_state(path: Path) -> dict:
     with zipfile.ZipFile(path) as z:
         names = set(z.namelist())
         doc_tree = ET.fromstring(z.read("word/document.xml"))
         fn_tree = ET.fromstring(z.read("word/footnotes.xml")) if "word/footnotes.xml" in names else None
+        styles_tree = ET.fromstring(z.read("word/styles.xml")) if "word/styles.xml" in names else None
         core_xml = z.read("docProps/core.xml").decode("utf-8", errors="replace") if "docProps/core.xml" in names else ""
 
     body = doc_tree.find(f"{W_NS}body")
@@ -100,6 +308,8 @@ def extract_docx_state(path: Path) -> dict:
         and not re.match(r"^[А-ЯЁ]{2,}[a-z]$", m.group(0))
     })
 
+    slop_fmt = find_colored_headings_and_callouts(body, styles_tree)
+
     hygiene = {
         "invisible": inv_found,
         "homoglyphs": homoglyphs,
@@ -107,6 +317,10 @@ def extract_docx_state(path: Path) -> dict:
         "double_spaces": len(re.findall(r" {2,}", full_text)),
         "python_docx_meta": "python-docx" in core_xml.lower(),
         "latex_leaks": LATEX_LEAK_RE.findall(full_text),
+        "colored_tables": find_colored_tables(tables),
+        "colored_headings": slop_fmt["colored_headings"],
+        "colored_prose": slop_fmt["colored_prose"],
+        "callout_boxes": int(slop_fmt["callout_boxes"][0]) if slop_fmt["callout_boxes"] else 0,
     }
 
     media_files = sorted(n for n in names if n.startswith("word/media/"))
@@ -206,6 +420,25 @@ def main() -> int:
         warnings.append("В docProps/core.xml остался маркер 'python-docx' — очисти метаданные.")
     if hyg["latex_leaks"]:
         warnings.append(f"Похоже на утечку LaTeX в текст DOCX: {hyg['latex_leaks'][:8]}")
+    if hyg["colored_tables"]:
+        warnings.append(
+            "Обнаружены цветные таблицы (нарушение запрета на цветные таблицы — оставь чёрно-белое оформление по ГОСТ): "
+            + " | ".join(hyg["colored_tables"])
+        )
+    if hyg["colored_headings"]:
+        warnings.append(
+            "Обнаружены синие/цветные заголовки (по ГОСТ заголовки строго чёрные Times New Roman): "
+            + ", ".join(hyg["colored_headings"][:6])
+        )
+    if hyg["colored_prose"]:
+        warnings.append(
+            "Обнаружен цветной шрифт в основном тексте (вне гиперссылок; по ГОСТ текст чёрный): "
+            + ", ".join(hyg["colored_prose"][:6])
+        )
+    if hyg["callout_boxes"]:
+        warnings.append(
+            f"Обнаружены цветные абзацные врезки/рамки (callout-блоки): {hyg['callout_boxes']} шт. (убери «слопное» оформление, оставь строгий текст по ГОСТ)."
+        )
 
     for w in warnings:
         print(f"  [WARN] {w}")

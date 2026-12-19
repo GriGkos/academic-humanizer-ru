@@ -23,7 +23,7 @@ General-purpose humanizers routinely break scientific documents: they soften mat
 | Primary domain | English general / Wikipedia prose | General Russian prose (blogs, marketing, articles) | **Russian academic, math & engineering papers (DOCX / LaTeX)** |
 | 3-pass protocol (rewrite → anti-AI self-critique → voice pass) | Yes | Yes | **Yes (preserves authentic author/advisor voice)** |
 | EN→RU calques, bureaucracy, zero-tolerance em-dash (`—` U+2014) ban, homoglyphs, Fact Lock, 0–100 score | No | Yes | **Yes (math-aware: ignores equation refs `(1.2)` & `где x – ...`, allows GOST en-dash `–`)** |
-| Safe Word `.docx` XML workflow (OMML `m:oMath`, footnotes, drawings, tables, `python-docx` metadata cleanup) | No | No | **Yes (`check_docx_preservation.py` + `docx-workflow.md`)** |
+| Safe Word `.docx` XML workflow (OMML `m:oMath`, footnotes, drawings, tables, `python-docx` cleanup, strict B&W GOST layout: no blue headings, colored tables, or callout boxes) | No | No | **Yes (`check_docx_preservation.py` + `docx-workflow.md`)** |
 | LaTeX `.tex` preservation (math envs, `verbatim`/`minted`, `%`-comment stripping, brace & `\begin/\end` balance) | No | No | **Yes (`check_latex_preservation.py` + `latex-workflow.md`)** |
 | Mathematical integrity rules (quantifiers, convergence modes, notation consistency) | No | Partial | **Yes (`references/math-integrity.md`)** |
 | Optional local Russian neural AI-text classifiers (`bert`, `mini-frida`, `ruatd`) | No | No | **Yes (`--neural`)** |

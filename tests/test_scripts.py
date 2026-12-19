@@ -108,6 +108,192 @@ print('$literal$')
             self.assertIn("Изменились формулы m:oMath", r_bad.stdout)
             self.assertIn("Найдены длинные тире — (U+2014): 1", r_bad.stdout)
 
+    def test_docx_colored_table_detection(self) -> None:
+        core_xml = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties"
+                   xmlns:dc="http://purl.org/dc/elements/1.1/">
+  <dc:title>Tables</dc:title>
+</cp:coreProperties>"""
+        bw_xml = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+  <w:body>
+    <w:tbl>
+      <w:tblPr>
+        <w:tblStyle w:val="TableGrid"/>
+        <w:tblBorders>
+          <w:top w:val="single" w:sz="4" w:color="000000"/>
+          <w:bottom w:val="single" w:sz="4" w:color="auto"/>
+        </w:tblBorders>
+      </w:tblPr>
+      <w:tr>
+        <w:tc>
+          <w:tcPr><w:shd w:val="clear" w:color="auto" w:fill="FFFFFF"/></w:tcPr>
+          <w:p><w:r><w:rPr><w:color w:val="000000"/></w:rPr><w:t>Этап 1</w:t></w:r></w:p>
+        </w:tc>
+      </w:tr>
+    </w:tbl>
+  </w:body>
+</w:document>"""
+        colored_xml = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+  <w:body>
+    <w:tbl>
+      <w:tblPr>
+        <w:tblStyle w:val="GridTable4-Accent1"/>
+        <w:tblBorders>
+          <w:top w:val="single" w:sz="4" w:color="4472C4"/>
+        </w:tblBorders>
+      </w:tblPr>
+      <w:tr>
+        <w:tc>
+          <w:tcPr><w:shd w:val="clear" w:color="auto" w:fill="1F4E79"/></w:tcPr>
+          <w:p><w:r><w:rPr><w:color w:val="FFFFFF"/></w:rPr><w:t>Этап 1</w:t></w:r></w:p>
+        </w:tc>
+      </w:tr>
+    </w:tbl>
+  </w:body>
+</w:document>"""
+
+        with tempfile.TemporaryDirectory() as td:
+            d_bw = Path(td) / "bw.docx"
+            d_col = Path(td) / "colored.docx"
+            for p, body_xml in ((d_bw, bw_xml), (d_col, colored_xml)):
+                with zipfile.ZipFile(p, "w") as z:
+                    z.writestr("word/document.xml", body_xml)
+                    z.writestr("docProps/core.xml", core_xml)
+
+            r_clean = run_script("check_docx_preservation.py", "--before", str(d_bw), "--after", str(d_bw))
+            self.assertEqual(r_clean.returncode, 0, r_clean.stdout + r_clean.stderr)
+            self.assertNotIn("цветные таблицы", r_clean.stdout)
+
+            r_col = run_script("check_docx_preservation.py", "--before", str(d_bw), "--after", str(d_col))
+            self.assertEqual(r_col.returncode, 0, r_col.stdout + r_col.stderr)
+            self.assertIn("Обнаружены цветные таблицы", r_col.stdout)
+            self.assertIn("GridTable4-Accent1", r_col.stdout)
+            self.assertIn("#1F4E79", r_col.stdout)
+            self.assertIn("#4472C4", r_col.stdout)
+            self.assertIn("#FFFFFF", r_col.stdout)
+
+    def test_latex_colored_table_warning(self) -> None:
+        base_tex = r"""\documentclass{article}
+\begin{document}
+\begin{tabular}{ll}
+A & B \\
+\end{tabular}
+\end{document}
+"""
+        colored_tex = r"""\documentclass{article}
+\usepackage[table]{xcolor}
+\begin{document}
+\begin{tabular}{ll}
+\rowcolor{blue!15} A & B \\
+\end{tabular}
+\end{document}
+"""
+        with tempfile.TemporaryDirectory() as td:
+            p1 = Path(td) / "bw.tex"
+            p2 = Path(td) / "colored.tex"
+            p1.write_text(base_tex, encoding="utf-8")
+            p2.write_text(colored_tex, encoding="utf-8")
+
+            r_clean = run_script("check_latex_preservation.py", "--before", str(p1), "--after", str(p1))
+            self.assertEqual(r_clean.returncode, 0, r_clean.stdout + r_clean.stderr)
+            self.assertNotIn("цветных таблиц", r_clean.stdout)
+
+            r_col = run_script("check_latex_preservation.py", "--before", str(p1), "--after", str(p2))
+            self.assertEqual(r_col.returncode, 0, r_col.stdout + r_col.stderr)
+            self.assertIn("Обнаружены команды цветных таблиц", r_col.stdout)
+            self.assertIn(r"\rowcolor", r_col.stdout)
+
+    def test_docx_blue_headings_and_callout_detection(self) -> None:
+        core_xml = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties"
+                   xmlns:dc="http://purl.org/dc/elements/1.1/">
+  <dc:title>Headings</dc:title>
+</cp:coreProperties>"""
+        styles_xml = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+  <w:style w:type="paragraph" w:styleId="Heading1">
+    <w:name w:val="heading 1"/>
+    <w:rPr><w:color w:val="2F5496" w:themeColor="accent1"/></w:rPr>
+  </w:style>
+</w:styles>"""
+        slop_doc = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+  <w:body>
+    <w:p>
+      <w:pPr><w:pStyle w:val="Heading1"/></w:pPr>
+      <w:r><w:t>Введение</w:t></w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:shd w:val="clear" w:color="auto" w:fill="EDF2F8"/>
+        <w:pBdr><w:left w:val="single" w:sz="18" w:color="2F5496"/></w:pBdr>
+      </w:pPr>
+      <w:r><w:t>Важный вывод в рамке.</w:t></w:r>
+    </w:p>
+  </w:body>
+</w:document>"""
+        gost_doc = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+  <w:body>
+    <w:p>
+      <w:pPr><w:pStyle w:val="Heading1"/></w:pPr>
+      <w:r><w:rPr><w:color w:val="000000"/></w:rPr><w:t>Введение</w:t></w:r>
+    </w:p>
+    <w:p>
+      <w:r><w:t>Обычный абзац без рамки.</w:t></w:r>
+    </w:p>
+  </w:body>
+</w:document>"""
+
+        with tempfile.TemporaryDirectory() as td:
+            d_gost = Path(td) / "gost.docx"
+            d_slop = Path(td) / "slop.docx"
+            for p, dxml in ((d_gost, gost_doc), (d_slop, slop_doc)):
+                with zipfile.ZipFile(p, "w") as z:
+                    z.writestr("word/document.xml", dxml)
+                    z.writestr("word/styles.xml", styles_xml)
+                    z.writestr("docProps/core.xml", core_xml)
+
+            r_ok = run_script("check_docx_preservation.py", "--before", str(d_gost), "--after", str(d_gost))
+            self.assertEqual(r_ok.returncode, 0, r_ok.stdout + r_ok.stderr)
+            self.assertNotIn("цветные заголовки", r_ok.stdout)
+            self.assertNotIn("callout", r_ok.stdout)
+
+            r_slop = run_script("check_docx_preservation.py", "--before", str(d_gost), "--after", str(d_slop))
+            self.assertEqual(r_slop.returncode, 0, r_slop.stdout + r_slop.stderr)
+            self.assertIn("Обнаружены синие/цветные заголовки", r_slop.stdout)
+            self.assertIn("#2F5496", r_slop.stdout)
+            self.assertIn("callout-блоки", r_slop.stdout)
+
+    def test_latex_colored_headings_and_tcolorbox_warning(self) -> None:
+        base_tex = r"""\documentclass{article}
+\begin{document}
+\section{Введение}
+Текст.
+\end{document}
+"""
+        slop_tex = r"""\documentclass{article}
+\usepackage{tcolorbox}
+\begin{document}
+\section{\textcolor{blue}{Введение}}
+\begin{tcolorbox}
+Важно!
+\end{tcolorbox}
+\end{document}
+"""
+        with tempfile.TemporaryDirectory() as td:
+            p1 = Path(td) / "base.tex"
+            p2 = Path(td) / "slop.tex"
+            p1.write_text(base_tex, encoding="utf-8")
+            p2.write_text(slop_tex, encoding="utf-8")
+
+            r_slop = run_script("check_latex_preservation.py", "--before", str(p1), "--after", str(p2))
+            self.assertEqual(r_slop.returncode, 0, r_slop.stdout + r_slop.stderr)
+            self.assertIn("Обнаружены цветные заголовки или декоративные врезки", r_slop.stdout)
+            self.assertIn("tcolorbox", r_slop.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()
